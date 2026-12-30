@@ -1,0 +1,21 @@
+{
+  "id": "./",
+  "name": "Planta Fácil",
+  "short_name": "Planta Fácil",
+  "description": "Editor de plantas baixas com funcionamento offline.",
+  "lang": "pt-BR",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#eef1f4",
+  "theme_color": "#1667c1",
+  "icons": [
+    {
+      "src": "icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
