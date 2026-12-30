@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1667c1">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="./icons/icon.svg">
+<title>Planta Fácil</title>
+<meta name="claude:search" content="Editor de plantas baixas de casas e construções. Informe o terreno e os cômodos, arraste paredes e coloque portas, janelas, móveis, eletrodomésticos, tomadas e torneiras. Também chamado de desenhador de planta de casa.">
+<style>
+:root{--bg:#eef1f4;--card:#fff;--ink:#1c2733;--mut:#647180;--line:#d3d9e0;--acc:#1667c1}
+@media (prefers-color-scheme:dark){:root{--bg:#14191f;--card:#1e252d;--ink:#e8edf2;--mut:#9aa7b4;--line:#333d48;--acc:#5aa6f0}}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{font:14px system-ui,sans-serif;background:var(--bg);color:var(--ink);display:flex;flex-direction:column;overflow:hidden}
+button,input,select{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:7px 10px;min-width:0}
+button{cursor:pointer}button.on,button.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{display:flex;gap:6px;padding:8px;overflow-x:auto;flex:none;background:var(--card);border-bottom:1px solid var(--line);align-items:center}
+header b{margin-right:auto;white-space:nowrap}header button{white-space:nowrap}
+main{flex:1;display:flex;min-height:0}
+#stage{flex:1;position:relative;min-width:0;min-height:0}
+#svg{width:100%;height:100%;display:block;touch-action:none;user-select:none;-webkit-user-select:none}
+#msg{position:absolute;left:8px;bottom:8px;right:8px;pointer-events:none;color:#55606c;font-size:12px}
+aside{width:320px;flex:none;background:var(--card);border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+nav{display:flex;gap:4px;padding:6px;border-bottom:1px solid var(--line)}nav button{flex:1;padding:7px 2px}
+#panel{overflow:auto;padding:10px;flex:1}
+#panel h3{font-size:12px;text-transform:uppercase;color:var(--mut);margin:12px 0 6px}
+#panel h3:first-child{margin-top:0}
+.row{display:flex;gap:6px;margin-bottom:6px;align-items:flex-end;flex-wrap:wrap}
+.row label{flex:1;display:flex;flex-direction:column;gap:2px;color:var(--mut);font-size:12px;min-width:80px}
+.row label input,.row label select{color:var(--ink);font-size:16px;width:100%}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+table{width:100%;border-collapse:collapse}td{padding:4px 0;border-bottom:1px solid var(--line)}td+td{text-align:right}
+p.h{color:var(--mut);font-size:12px;margin:6px 0}
+@media (max-width:760px){main{flex-direction:column}aside{width:100%;height:42%;border-left:0;border-top:1px solid var(--line)}}
+</style>
+<header>
+<b>Planta Fácil</b>
+<button id="undo" title="Desfazer">↶</button><button id="redo" title="Refazer">↷</button>
+<button id="zo" title="Afastar">−</button><button id="zi" title="Aproximar">+</button><button id="fit">Enquadrar</button>
+</header>
+<main>
+<div id="stage"><svg id="svg" xmlns="http://www.w3.org/2000/svg"></svg><div id="msg">Arraste o cômodo para mover, as paredes para redimensionar e o fundo para navegar.</div></div>
+<aside>
+<nav></nav>
+<div id="panel"></div>
+</aside>
+</main>
+<script>
+const CAT={
+"Cozinha":[["Geladeira",.7,.7],["Fogão",.6,.65],["Pia",1.2,.6],["Lava-louças",.6,.6],["Armário de balcão",1.2,.55],["Armário aéreo",1.2,.35,1],["Micro-ondas",.5,.4]],
+"Sala":[["Sofá",2,.9],["Poltrona",.85,.85],["Rack com TV",1.6,.45],["Mesa de centro",1,.6],["Mesa de jantar",1.6,1.7],["Cadeira",.45,.45],["Estante",.8,.35],["Escrivaninha",1.2,.6]],
+"Quarto":[["Cama casal",1.38,1.88],["Cama solteiro",.88,1.88],["Beliche",.98,1.98],["Berço",.7,1.35],["Guarda-roupa",2.4,.6],["Criado-mudo",.5,.4],["Cômoda",1.2,.5],["Penteadeira",1,.45]],
+"Banheiro e serviço":[["Vaso",.4,.65],["Lavatório",.6,.45],["Box",.9,.9],["Máq. de lavar",.65,.7],["Tanque",.6,.55],["Ar condicionado",.9,.25,1]],
+"Externo":[["Carro",1.8,4.3],["Churrasqueira",.8,.6],["Piscina",3,5]]};
+/* larguras prontas; um item [nome,largura,profundidade] quando a profundidade muda junto */
+const SIZES={"Pia":[1.2,1.5,1.8,2],"Guarda-roupa":[.8,.9,1,2.4,2.7],"Sofá":[1.6,2,2.4],"Rack com TV":[1.2,1.6,1.8],"Mesa de centro":[.8,1,1.2],"Mesa de jantar":[1.2,1.6,2.2],
+"Cama casal":[["Casal",1.38,1.88],["Queen",1.58,1.98],["King",1.93,2.03]],"Cama solteiro":[.88,.96],"Beliche":[.98,1.08],"Berço":[.7,.8],"Criado-mudo":[.4,.5,.6],"Cômoda":[.8,1.2,1.6],"Penteadeira":[.8,1,1.2],
+"Fogão":[.5,.6,.75],"Geladeira":[.6,.7,.9],"Armário aéreo":[.6,1.2,1.8,2.4],"Armário de balcão":[.6,1.2,1.8,2.4],"Micro-ondas":[.45,.5,.55],"Tanque":[.5,.6,.8],"Máq. de lavar":[.6,.65,.7],"Escrivaninha":[1,1.2,1.4],"Estante":[.6,.8,1.2]};
+/* armários com porta de abrir ou de correr; a frente é o lado oposto à linha do móvel */
+const DOORS=["Guarda-roupa","Armário de balcão","Armário aéreo"];
+const doorOf=i=>DOORS.includes(i.name)?i.door||"abrir":null;
+const depthFor=(n,door)=>n==="Guarda-roupa"?(door==="correr"?.65:.6):catalog(n)[2];
+function leaves(i){if(doorOf(i)!=="abrir")return[];const n=Math.max(1,Math.ceil(i.w/.5-.001)),l=i.w/n;
+return Array.from({length:n},(_,k)=>({x0:-i.w/2+k*l,l,right:k%2===1}))}
+function obstacles(i){const out=[];for(const r of S.rooms)out.push([r.x-T,r.y-T,r.w+2*T,T],[r.x-T,r.y+r.h,r.w+2*T,T],[r.x-T,r.y,T,r.h],[r.x+r.w,r.y,T,r.h]);
+for(const q of S.items)if(q.id!==i.id&&!q.up===!i.up){const t=q.rot%180,a=t?q.h:q.w,b=t?q.w:q.h;out.push([q.x-a/2,q.y-b/2,a,b])}
+/* passa para as coordenadas do armário (sem rotação) */
+const back=(x,y)=>{const dx=x-i.x,dy=y-i.y;return i.rot===90?[dy,-dx]:i.rot===180?[-dx,-dy]:i.rot===270?[-dy,dx]:[dx,dy]};
+return out.map(([x,y,w,h])=>{const a=back(x,y),b=back(x+w,y+h);return[Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[0],b[0]),Math.max(a[1],b[1])]})}
+/* o arco (quarto de círculo) de alguma folha bate em parede ou móvel? */
+function doorBlocked(i){const list=leaves(i);if(!list.length)return false;const obs=obstacles(i),f0=i.h/2;
+return list.some(({x0,l,right})=>{const hx=right?x0+l:x0;return obs.some(([a,b,c,d])=>{const L=Math.max(a,x0+.01),R=Math.min(c,x0+l-.01),U=Math.max(b,f0+.01),D=Math.min(d,f0+l);
+if(L>=R||U>=D)return false;return Math.hypot(Math.max(L,Math.min(hx,R))-hx,U-f0)<l-.01})})}
+function doorSVG(i){const t=doorOf(i);if(!t)return"";const f0=i.h/2;
+if(t==="correr"){const w=i.w;return`<g pointer-events="none" stroke="#1f2933" stroke-width=".035" fill="none"><path d="M${-w/2+.03} ${f0-.1}h${w*.55}M${w/2-.03-w*.55} ${f0-.045}h${w*.55}"/></g>`+`<text x="0" y="${f0-.2}" font-size=".11" text-anchor="middle" font-family="sans-serif" fill="#26313d" pointer-events="none">correr</text>`}
+const bad=doorBlocked(i),c=bad?"#c62828":"#56616d";
+return`<g pointer-events="none">${leaves(i).map(({x0,l,right})=>{const hx=right?x0+l:x0,ex=right?x0:x0+l;return`<path d="M${hx} ${f0}L${ex} ${f0}A${l} ${l} 0 0 ${right?0:1} ${hx} ${f0+l}Z" fill="${c}" fill-opacity="${bad?.25:.13}" stroke="${c}" stroke-width=".015"/>`}).join("")}</g>`}
+/* encaixe de móveis: paredes como faixas, medidas pelo eixo k */
+const extent=(i,k)=>(i.rot%180?k==="x"?i.h:i.w:k==="x"?i.w:i.h);
+function bands(i,k){const p=k==="x"?"y":"x",a=i[p]-extent(i,p)/2,b=i[p]+extent(i,p)/2,d=k==="x"?"w":"h",pd=k==="x"?"h":"w";
+return S.rooms.filter(r=>r[p]-T<b-.011&&r[p]+r[pd]+T>a+.011).flatMap(r=>[[r[k]-T,r[k]],[r[k]+r[d],r[k]+r[d]+T]])}
+/* primeira parede (ou limite do terreno) de cada lado do móvel */
+function limits(i,k){const half=extent(i,k)/2,lo=i[k]-half,hi=i[k]+half,list=bands(i,k),max=k==="x"?S.land.w:S.land.h;
+return{lo,hi,L:Math.max(0,...list.map(q=>q[1]).filter(v=>v<=lo+.011)),H:Math.min(max,...list.map(q=>q[0]).filter(v=>v>=hi-.011))}}
+/* gruda na parede a até 15 cm */
+function snapWall(i){for(const k of["x","y"]){const half=extent(i,k)/2;let best=null;
+for(const[a,b]of bands(i,k))for(const d of[b-(i[k]-half),a-(i[k]+half)])if(Math.abs(d)<=.15001&&(best===null||Math.abs(d)<Math.abs(best)))best=d;
+if(best!==null)i[k]=r3(i[k]+best)}}
+const roomAt=i=>S.rooms.filter(r=>i.x>r.x&&i.x<r.x+r.w&&i.y>r.y&&i.y<r.y+r.h).sort((a,b)=>a.w*a.h-b.w*b.h)[0];
+/* não deixa o móvel atravessar a parede do cômodo onde está */
+function keepInRoom(i){const r=roomAt(i);if(!r)return;for(const[k,d]of[["x","w"],["y","h"]]){const half=extent(i,k)/2;if(2*half<=r[d]+.001)i[k]=r3(Math.max(r[k]+half,Math.min(i[k],r[k]+r[d]-half)))}}
+/* parede mais próxima do móvel: eixo k corre ao longo dela */
+function guideOf(i){const r=roomAt(i);if(!r)return null;const gap=k=>{const d=k==="x"?"w":"h",h=extent(i,k)/2;return Math.min(Math.abs(i[k]-h-r[k]),Math.abs(r[k]+r[d]-i[k]-h))};
+const k=gap("y")<=gap("x")?"x":"y",d=k==="x"?"w":"h";return{r,k,d,mid:r[k]+r[d]/2}}
+function snapCenter(i){const r=roomAt(i);if(!r)return;for(const[k,d]of[["x","w"],["y","h"]]){const h=extent(i,k)/2,touch=Math.abs(i[k]-h-r[k])<.011||Math.abs(r[k]+r[d]-i[k]-h)<.011;
+if(!touch&&Math.abs(i[k]-(r[k]+r[d]/2))<=.08001)i[k]=r3(r[k]+r[d]/2)}}
+function guideSVG(i){const g=guideOf(i);if(!g)return"";const{r,k,d,mid}=g,h=extent(i,k)/2,on=Math.abs(i[k]-mid)<.001,c=on?"#0a9d3c":"#e8590c",hz=k==="x",s=11*px();
+const line=(v,col,dash)=>`<path d="${hz?`M${v} ${r.y}v${r.h}`:`M${r.x} ${v}h${r.w}`}" stroke="${col}" stroke-width="${1.5*px()}" ${dash?`stroke-dasharray="${5*px()} ${4*px()}"`:""} fill="none"/>`;
+let o=line(mid,on?c:"#1667c1",true)+line(i[k],c,false);const q=hz?"y":"x",at=i[q];
+for(const[a,b]of[[r[k],i[k]-h],[i[k]+h,r[k]+r[d]]]){if(b-a<.005)continue;o+=`<path d="${hz?`M${a} ${at}H${b}`:`M${at} ${a}V${b}`}" stroke="#7b2cbf" stroke-width="${1.5*px()}"/>`+txt(hz?(a+b)/2:at,hz?at-s:(a+b)/2,f(b-a),s,'font-weight="bold"')}
+return`<g pointer-events="none">${o}</g>`}
+/* muda largura ou profundidade mantendo o lado encostado; devolve aviso se não couber */
+function resizeItem(o,key,val){const k=(key==="w")===!(o.rot%180)?"x":"y",{lo,hi,L,H}=limits(o,k),old=o[key];
+if(val>old+.001&&val>H-L+.001)return`Não cabe: o espaço entre as paredes é de ${f(H-L)}.`;
+let c=o[k];if(lo-L<.011)c=lo+val/2;else if(H-hi<.011)c=hi-val/2;else if(val<=H-L)c=Math.max(L+val/2,Math.min(c,H-val/2));
+o[key]=val;o[k]=r3(c);return""}
+const WARN="A porta de abrir bate em parede ou móvel. Sugestão: use porta de correr.";
+/* modelos pesquisados em 30/12/2026: [modelo, largura, profundidade, porta] em metros */
+const MODELS={
+"Geladeira":[["Consul CRA30 263 L",0.55,0.63],["Electrolux TF39S 310 L",0.6,0.61],["Electrolux TF38 320 L",0.604,0.642],["Consul CRB36 297 L",0.63,0.65],["Electrolux DFX44 400 L",0.6,0.688],["Consul CRE44 397 L",0.621,0.713],["Electrolux IF43B 390 L",0.6,0.717],["Brastemp BRM52 415 L",0.621,0.721],["Electrolux IB6S 400 L inverse",0.601,0.747],["Brastemp BRM44 375 L",0.621,0.755],["Consul CRM50 412 L",0.702,0.72],["Electrolux TF70 432 L",0.7,0.732],["Electrolux IM7S 484 L 3 portas",0.699,0.746],["Electrolux IB7S 490 L",0.699,0.749],["Brastemp BRE57 447 L inverse",0.7,0.755],["Electrolux IT70 481 L",0.705,0.76]],
+"Fogão":[["Atlas Mônaco 4 bocas",0.48,0.585],["Brastemp BFO4N 4 bocas",0.51,0.654],["Consul CFO4Z 4 bocas",0.514,0.603],["Dako Supreme 4 bocas",0.515,0.638],["Brastemp BYO4 4 bocas embutir",0.51,0.654],["Electrolux FE5IG 5 bocas",0.76,0.65],["Consul CFS5N 5 bocas",0.764,0.635],["Consul CFS5V 5 bocas vidro",0.766,0.635],["Brastemp BFS5 5 bocas",0.778,0.681],["Brastemp BYS5 5 bocas embutir",0.778,0.681]],
+"Máq. de lavar":[["Consul CWH12 12 kg",0.58,0.65],["Electrolux LES11 11 kg",0.595,0.67],["Electrolux LED14 14 kg",0.591,0.665],["Electrolux LEC14 14 kg",0.593,0.662],["Consul CWN15 15 kg",0.63,0.7],["Brastemp BWR12 12 kg",0.63,0.71],["Brastemp BWF15 15 kg",0.63,0.71],["Electrolux LED17 17 kg",0.662,0.724],["Brastemp BWF18 18 kg",0.68,0.75],["Brastemp BNF09 9 kg frontal",0.608,0.595],["Electrolux LFE11 11 kg frontal",0.6,0.657],["Brastemp BNF15 15 kg frontal",0.686,0.844]],
+"Lava-louças":[["Electrolux LS10E 10 serviços",0.448,0.6],["Electrolux LL10X 10 serviços",0.448,0.61],["Brastemp BLF08 8 serviços",0.51,0.65],["Electrolux LS08E 8 serviços",0.55,0.5],["Electrolux LS14E 14 serviços",0.598,0.6],["Electrolux LL14 14 serviços",0.598,0.61],["Electrolux LP14V 14 serviços",0.598,0.635]],
+"Micro-ondas":[["Brastemp BMS20 20 L",0.455,0.352],["Consul CM020 20 L",0.455,0.353],["Electrolux MT30S 20 L",0.458,0.348],["Brastemp BMS46 32 L",0.538,0.391],["Consul CMS46 32 L",0.538,0.431],["Brastemp BMG45 32 L grill",0.539,0.43]],
+"Guarda-roupa":[["Santos Andirá Plus 6 portas (abrir)",1.794,0.463,"abrir"],["Henn Briz 6 portas (abrir)",2,0.465,"abrir"],["Santos Andirá Nápoles 8 portas (abrir)",2.12,0.46,"abrir"],["Santos Andirá Master 8 portas (abrir)",2.388,0.463,"abrir"],["Henn Jade 6 portas (abrir)",2.5,0.465,"abrir"],["Santos Andirá 8 portas (abrir)",2.73,0.5,"abrir"],["Santos Andirá Italia (correr)",1.715,0.46,"correr"],["Carioca Bahia (correr)",1.88,0.54,"correr"],["Lotse (correr)",2.16,0.52,"correr"],["Madesa Zurique (correr)",2.31,0.55,"correr"],["Casal 3 portas MDF (correr)",2.465,0.598,"correr"],["Henn Cavic (correr)",2.68,0.56,"correr"],["Yescasa Spazio (correr)",2.705,0.623,"correr"]],
+"Pia":[["Tramontina Standard inox",1.05,0.52],["Tramontina Standard inox 2 cubas",1.5,0.52]],
+"Tanque":[["Tramontina inox",0.44,0.44],["Deca TQ.01",0.5,0.38]],
+"Vaso":[["Celite Vip",0.375,0.58],["Incepa Art",0.36,0.61],["Celite Slim",0.36,0.635],["Celite Saveiro",0.375,0.635]],
+"Sofá":[["Mobly Lubeck 2 lug. retrátil (aberto 126 cm)",1.4,.9],["Tok&Stok Muy 3 lugares",1.97,.88]],
+"Berço":[["Multimóveis berço-cômoda",1.66,.68]],
+"Criado-mudo":[["Mobly Chaplin",.47,.48]],
+"Escrivaninha":[["BRV Cube",1.35,.35]],
+"Estante":[["BRV Cube",.69,.25]],
+"Ar condicionado":[["LG split 9.000",.84,.166],["Electrolux split 9.000",.853,.206],["Philco bi-split (unidade)",.9,.215]],
+"Mesa de jantar":[["Madesa 4 lugares",1.04,1.48],["Yescasa 6 lugares",1.6,1.6],["Kate 6 lugares",1.8,1.7]]};
+const modelButtons=(n,at)=>MODELS[n]?`<h3>Modelos de loja</h3><div style="display:grid;gap:6px;margin-bottom:6px">${MODELS[n].map(([t,w,h],i)=>`<button data-${at}="${i}" style="text-align:left">${t} <small>· ${Math.round(w*1000)/10} × ${Math.round(h*1000)/10} cm</small></button>`).join("")}</div>`:"";
+const NOTE={"Pia":"Altura da bancada: 90 cm."};
+const catalog=n=>Object.values(CAT).flat().find(i=>i[0]===n);
+const sizesOf=(n,door)=>(SIZES[n]||[]).map(s=>Array.isArray(s)?{label:s[0]+" "+f(s[1]),w:s[1],h:s[2],own:true}:{label:f(s),w:s,h:depthFor(n,door)});
+const PTS={t1:["Tomada baixa (30 cm)","#d9480f","T"],t2:["Tomada média (1,10 m)","#d9480f","TM"],t3:["Tomada alta (2,10 m)","#d9480f","TA"],te:["Tomada 220 V especial","#b0103a","220"],in:["Interruptor","#6b3fa0","S"],ag:["Torneira / ponto de água","#0b7bbd","A"],es:["Esgoto / ralo","#6b5a3a","E"]};
+const PRE=[["Sala",4,5],["Cozinha",3,3.5],["Quarto",3,3.5],["Banheiro",1.5,2.5],["Lavanderia",2,2],["Garagem",3,5],["Despensa",1.5,2],["Closet",2,2],["Corredor",1.2,4]];
+const COL={Sala:"#fdf3dc",Cozinha:"#e4f3e4",Quarto:"#e6ecfb",Banheiro:"#dcf2f6",Lavanderia:"#f1e8f8",Garagem:"#eaeaea",Despensa:"#f6ecd9",Closet:"#fbe8ee",Corredor:"#f0f0e8"};
+const KEY="planta-facil-v1";
+const blank=()=>({land:{w:10,h:20},rooms:[],opens:[],points:[],items:[],n:1});
+const valid=d=>d&&d.land&&[d.rooms,d.opens,d.points,d.items].every(Array.isArray);
+let S=blank(),hist=[],hi=0,sel=null,tab="obra",view=null,joint=true,dl=null,pre=0,pick=null,doorType="abrir";
+try{const d=JSON.parse(localStorage.getItem(KEY));if(valid(d))S=d}catch(e){}
+const hot=window.claude?.hot;
+const $=s=>document.querySelector(s),svg=$("#svg"),panel=$("#panel");
+const esc=s=>String(s).replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
+const rnd=v=>Math.round(v*20)/20, f=v=>(+v).toFixed(2).replace(".",",")+" m";
+const num=(v,d,min=.1,max=500)=>{v=parseFloat(String(v).replace(",","."));return isFinite(v)?Math.min(max,Math.max(min,v)):d};
+const msg=t=>{$("#msg").textContent=t;const e=$("#err");if(e)e.textContent=t};
+const byId=(k,id)=>S[k].find(o=>o.id===id);
+function store(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+function commit(keep){weld();const j=JSON.stringify(S);if(j!==hist[hi]){hist.splice(hi+1);hist.push(j);if(hist.length>80)hist.shift();hi=hist.length-1}store();draw();if(!keep)ui()}
+function go(d){if(!hist[hi+d])return;hi+=d;S=JSON.parse(hist[hi]);sel=null;store();draw();ui()}
+
+/* paredes de 15 cm: x, y, w, h do cômodo são as medidas INTERNAS; vizinhos dividem a mesma parede */
+const T=.15,r3=v=>+v.toFixed(3);
+const within=(a,b)=>a!==b&&a.id!==b.id&&a.w*a.h<b.w*b.h&&a.x>=b.x-.001&&a.y>=b.y-.001&&a.x+a.w<=b.x+b.w+.001&&a.y+a.h<=b.y+b.h+.001;
+const nested=(a,b)=>within(a,b)||within(b,a);
+const kidsOf=r=>S.rooms.filter(q=>within(q,r));
+const area=r=>r.w*r.h-kidsOf(r).reduce((s,q)=>s+Math.max(0,Math.min(r.x+r.w,q.x+q.w+T)-Math.max(r.x,q.x-T))*Math.max(0,Math.min(r.y+r.h,q.y+q.h+T)-Math.max(r.y,q.y-T)),0);
+/* encosta o cômodo dentro do maior, dividindo a parede quando fica perto */
+function fitIn(c,P){const out={...c};for(const[k,d]of[["x","w"],["y","h"]]){const lo=P[k],hi=r3(P[k]+P[d]-c[d]);let v=Math.max(lo,Math.min(c[k],hi));if(v-lo<.5)v=lo;else if(hi-v<.5)v=hi;out[k]=r3(v)}return out}
+/* maior trecho livre em volta do ponto, encolhendo o cômodo só o necessário */
+function gapFit(c,list,pt){const W=S.land.w-T,H=S.land.h-T;
+const ls=[T,...list.map(r=>r3(r.x+r.w+T))].filter(v=>v<=pt.x),rs=[W,...list.map(r=>r3(r.x-T))].filter(v=>v>=pt.x);let best=null,score=0;
+for(const L of ls)for(const R of rs){if(R-L<.6)continue;let top=T,bot=H,ok=true;
+for(const r of list){if(!(r.x-T<R-.001&&r.x+r.w+T>L+.001))continue;if(r.y+r.h+T<=pt.y)top=Math.max(top,r.y+r.h+T);else if(r.y-T>=pt.y)bot=Math.min(bot,r.y-T);else ok=false}
+if(!ok||bot-top<.6)continue;const w=Math.min(c.w,R-L),h=Math.min(c.h,bot-top);
+if(w*h>score+.001){score=w*h;const p=fitIn({...c,w:r3(w),h:r3(h)},{x:L,y:r3(top),w:r3(R-L),h:r3(bot-top)});best=p}}
+return best}
+/* estica as paredes até os vizinhos próximos (ou a borda do terreno) */
+function fillGap(o){for(const[k,d,p,pd]of[["x","w","y","h"],["y","h","x","w"]]){const max=k==="x"?S.land.w:S.land.h,list=others(o.id).filter(q=>!nested(q,o)&&cross(o,q,p,pd)),P=others(o.id).find(q=>within(o,q));
+let a=o[k],b=o[k]+o[d];const before=list.filter(q=>q[k]+q[d]<=a).map(q=>q[k]+q[d]+T),after=list.filter(q=>q[k]>=b).map(q=>q[k]-T);
+const lo=before.length?Math.max(...before):P?P[k]:T,hi=after.length?Math.min(...after):P?P[k]+P[d]:max-T;
+if(a-lo<=(before.length?3:1))a=lo;if(hi-b<=(after.length?3:1))b=hi;
+const c={...o,[k]:r3(a),[d]:r3(b-a)};if(inside(c)&&!others(o.id).some(q=>hit(c,q)))Object.assign(o,c)}}
+/* onde o cômodo fica ao ser solto; null se não couber */
+function drop(o,pt){const list=others(o.id);if(!list.some(q=>hit(o,q)))return o;
+const cx=o.x+o.w/2,cy=o.y+o.h/2,P=list.find(q=>cx>q.x&&cx<q.x+q.w&&cy>q.y&&cy<q.y+q.h&&o.w<=q.w&&o.h<=q.h&&o.w*o.h<q.w*q.h);
+if(P){const c=fitIn(o,P);if(!list.some(q=>hit(c,q)))return c}
+if(pt){const g=gapFit(o,list,pt);if(g&&!list.some(q=>hit(g,q)))return g}
+const c={...o};return solve(c,list)?c:null}
+const lap=(a,b)=>a.x<b.x+b.w+T-.001&&a.x+a.w+T>b.x+.001&&a.y<b.y+b.h+T-.001&&a.y+a.h+T>b.y+.001;
+const hit=(a,b)=>lap(a,b)&&!nested(a,b);
+const inside=c=>c.x>=T-.001&&c.y>=T-.001&&c.x+c.w<=S.land.w-T+.001&&c.y+c.h<=S.land.h-T+.001;
+const others=id=>S.rooms.filter(r=>r.id!==id);
+/* leva o cômodo para a posição válida mais próxima; false se não houver */
+function solve(c,list){c.x=r3(Math.max(T,Math.min(c.x,S.land.w-T-c.w)));c.y=r3(Math.max(T,Math.min(c.y,S.land.h-T-c.h)));
+for(let n=0;n<8;n++){const o=list.find(q=>hit(c,q));if(!o)return inside(c);
+const d=p=>Math.hypot(p.x-c.x,p.y-c.y),op=[{x:r3(o.x+o.w+T)},{x:r3(o.x-c.w-T)},{y:r3(o.y+o.h+T)},{y:r3(o.y-c.h-T)}].map(p=>({...c,...p})).filter(inside).sort((a,b)=>d(a)-d(b));
+const best=op.find(p=>!list.some(q=>hit(p,q)))||op[0];if(!best)return false;c.x=best.x;c.y=best.y}return false}
+function freeSpot(c,list){const xs=[T,...list.flatMap(r=>[r.x+r.w+T,r.x,r.x-c.w-T])].sort((a,b)=>a-b),ys=[T,...list.flatMap(r=>[r.y+r.h+T,r.y,r.y-c.h-T])].sort((a,b)=>a-b);
+for(const y of ys)for(const x of xs){const p={...c,x:r3(x),y:r3(y)};if(inside(p)&&!list.some(q=>lap(p,q)))return p}return null}
+function clampItem(i){const q=i.rot%180,a=(q?i.h:i.w)/2,b=(q?i.w:i.h)/2;i.x=r3(Math.max(a,Math.min(i.x,S.land.w-a)));i.y=r3(Math.max(b,Math.min(i.y,S.land.h-b)))}
+const itemsIn=o=>S.items.filter(i=>i.x>o.x&&i.x<o.x+o.w&&i.y>o.y&&i.y<o.y+o.h);
+function shiftRoom(r,p){const inner=itemsIn(r),dx=p.x-r.x,dy=p.y-r.y;kidsOf(r).forEach(q=>{q.x=r3(q.x+dx);q.y=r3(q.y+dy)});r.x=p.x;r.y=p.y;inner.forEach(i=>{i.x=r3(i.x+dx);i.y=r3(i.y+dy);clampItem(i)})}
+/* encaixa tudo no terreno sem sobrepor; false se algum cômodo não couber */
+function settle(){const done=[];let ok=true;for(const r of S.rooms){let c={...r};if(!solve(c,done))c=freeSpot(r,done);if(c)shiftRoom(r,c);else ok=false;done.push(r)}S.items.forEach(clampItem);S.opens.forEach(clampOpen);return ok}
+const cross=(a,b,p,d)=>a[p]<b[p]+b[d]+T-.001&&a[p]+a[d]+T>b[p]+.001;
+const allOk=()=>S.rooms.every((r,n)=>inside(r)&&!S.rooms.slice(n+1).some(q=>hit(r,q)));
+/* fecha frestas de até 50 cm entre vizinhos, que aparecem como parede dupla */
+function weld(){for(const[k,d,p,pd]of[["x","w","y","h"],["y","h","x","w"]])for(const a of S.rooms)for(const b of S.rooms){
+const gap=b[k]-(a[k]+a[d]);if(a===b||gap<=T+.001||gap>.5||!cross(a,b,p,pd))continue;
+const fits=(r,c)=>inside(c)&&!others(r.id).some(q=>hit(c,q)),cb={...b,[k]:r3(a[k]+a[d]+T)},ca={...a,[k]:r3(b[k]-T-a[d])};
+if(fits(b,cb))shiftRoom(b,cb);else if(fits(a,ca))shiftRoom(a,ca);else if(fits(a,{...a,[d]:r3(a[d]+gap-T)}))a[d]=r3(a[d]+gap-T)}}
+/* muda largura (w) ou comprimento (h) e empurra os vizinhos; false se não couber */
+function resizeRoom(o,d,val){const[k,p,pd]=d==="w"?["x","y","h"]:["y","x","w"],before=JSON.stringify(S.rooms.map(r=>[r.x,r.y,r.w,r.h])),items=JSON.stringify(S.items),delta=val-o[d];
+const undo=()=>{JSON.parse(before).forEach((v,n)=>{const r=S.rooms[n];[r.x,r.y,r.w,r.h]=v});S.items=JSON.parse(items)};
+const chain=[o];for(const m of chain)for(const q of S.rooms)if(!chain.includes(q)&&Math.abs(q[k]-(m[k]+m[d]+T))<.01&&cross(m,q,p,pd))chain.push(q);
+const kids=kidsOf(o);const keepKids=()=>kids.forEach(q=>Object.assign(q,fitIn(q,o)));o[d]=val;keepKids();for(const q of chain.slice(1))shiftRoom(q,{...q,[k]:r3(q[k]+delta)});
+for(let n=0;n<chain.length&&n<200;n++){const m=chain[n];for(const q of S.rooms)if(q!==o&&q!==m&&hit(m,q)&&q[k]>=m[k]){shiftRoom(q,{...q,[k]:r3(m[k]+m[d]+T)});chain.push(q)}}
+if(allOk())return true;undo();
+o[d]=val;o[k]=r3(o[k]-delta);keepKids();if(allOk())return true;undo();
+o[d]=val;keepKids();if(allOk())return true;undo();return false}
+/* jardim: faixa entre a frente do terreno e a primeira parede; acompanha a casa */
+const garden=()=>({on:false,side:"baixo",depth:3,...S.garden});
+const SIDES={baixo:"Embaixo",cima:"Em cima",esq:"À esquerda",dir:"À direita"};
+function frontOf(r,side){return r3(side==="cima"?r.y-T:side==="baixo"?S.land.h-r.y-r.h-T:side==="esq"?r.x-T:S.land.w-r.x-r.w-T)}
+function gardenParts(){const g=garden(),hz=g.side==="cima"||g.side==="baixo",U=hz?S.land.w:S.land.h,D=hz?S.land.h:S.land.w;
+const boxes=S.rooms.map(r=>({a:r3(Math.max(0,(hz?r.x:r.y)-T)),b:r3(Math.min(U,(hz?r.x+r.w:r.y+r.h)+T)),v:Math.max(0,frontOf(r,g.side))}));
+const cuts=[...new Set([0,U,...boxes.flatMap(q=>[q.a,q.b])])].sort((a,b)=>a-b),segs=[];
+for(let n=0;n<cuts.length-1;n++){const a=cuts[n],b=cuts[n+1];if(b-a<.01)continue;const c=boxes.filter(q=>q.a<=a+.001&&q.b>=b-.001),v=r3(c.length?Math.min(...c.map(q=>q.v)):Math.min(g.depth,D)),l=segs[segs.length-1];
+if(l&&Math.abs(l.v-v)<.01&&l.e===!c.length)l.b=b;else segs.push({a,b,v,e:!c.length})}
+return segs.map(q=>({...q,len:r3(q.b-q.a),x:g.side==="esq"?0:g.side==="dir"?r3(D-q.v):q.a,y:g.side==="cima"?0:g.side==="baixo"?r3(D-q.v):q.a,w:hz?r3(q.b-q.a):q.v,h:hz?q.v:r3(q.b-q.a)}))}
+const gardenArea=()=>gardenParts().reduce((t,q)=>t+q.len*q.v,0);
+/* sobra do terreno (fora das paredes), dividida em retângulos */
+function freeCells(){const L=S.land,cuts=(k,d,max)=>[...new Set([0,max,...S.rooms.flatMap(r=>[r3(Math.max(0,r[k]-T)),r3(Math.min(max,r[k]+r[d]+T))])])].sort((a,b)=>a-b),xs=cuts("x","w",L.w),ys=cuts("y","h",L.h),out=[];
+for(let i=0;i<xs.length-1;i++)for(let j=0;j<ys.length-1;j++){const x=(xs[i]+xs[i+1])/2,y=(ys[j]+ys[j+1])/2;if(!S.rooms.some(r=>x>r.x-T&&x<r.x+r.w+T&&y>r.y-T&&y<r.y+r.h+T))out.push({x:xs[i],y:ys[j],w:xs[i+1]-xs[i],h:ys[j+1]-ys[j]})}return out}
+const freeArea=()=>freeCells().reduce((t,c)=>t+c.w*c.h,0);
+const allGreen=()=>S.green!==false;
+function gardenSVG(){const g=garden();if(!g.on)return"";const hz=g.side==="cima"||g.side==="baixo",parts=gardenParts(),L=S.land;let o="",big=null;
+for(const q of parts){if(q.v<=0)continue;o+=`<rect x="${q.x}" y="${q.y}" width="${q.w+.005}" height="${q.h+.005}" fill="#bfe3a8" pointer-events="none"/>`;if(!big||q.len*q.v>big.len*big.v)big=q}
+for(const q of parts){if(q.v<=0||q.len<.6||(q.e&&allGreen()))continue;const cx=q.x+q.w*(hz?.25:.5),cy=q.y+q.h*(hz?.5:.25),t=f(q.v);
+o+=(hz?`<path d="M${cx} ${q.y}v${q.h}M${cx-.12} ${q.y+.02}h.24M${cx-.12} ${q.y+q.h-.02}h.24"`:`<path d="M${q.x} ${cy}h${q.w}M${q.x+.02} ${cy-.12}v.24M${q.x+q.w-.02} ${cy-.12}v.24"`)+` stroke="#2f6b22" stroke-width=".025" fill="none" pointer-events="none"/>`;
+o+=txt(hz?cx+.5:q.x+q.w/2,hz?q.y+q.h/2:cy+.25,t,.24,'font-weight="bold"')}
+if(big&&!allGreen())o+=txt(big.x+big.w/2,big.y+big.h/2+(hz?.45:.6),`Jardim · ${gardenArea().toFixed(1).replace(".",",")} m²`,.26);
+const rx=g.side==="esq"?-.75:g.side==="dir"?L.w+.45:L.w/2,ry=g.side==="cima"?-.75:g.side==="baixo"?L.h+.45:L.h/2;
+return o+txt(rx,ry,"RUA (frente)",.3,hz?'font-weight="bold"':`font-weight="bold" transform="rotate(-90 ${rx} ${ry})"`)}
+/* muda o recuo de um cômodo: move; se não der, puxa só a parede da frente */
+function setRecuo(o,val){const side=garden().side,delta=r3(val-frontOf(o,side)),k=side==="cima"||side==="baixo"?"y":"x",d=k==="y"?"h":"w",low=side==="cima"||side==="esq",free=c=>inside(c)&&!others(o.id).some(q=>hit(c,q));
+const move={...o,[k]:r3(o[k]+(low?delta:-delta))};if(free(move)){shiftRoom(o,move);return true}
+const size={...o,[d]:r3(o[d]-delta),[k]:r3(o[k]+(low?delta:0))};if(size[d]>=.5&&free(size)){Object.assign(o,size);return true}return false}
+/* geometria: aberturas e pontos ficam presos a uma parede (cômodo, lado, posição) */
+function wall(o){const r=byId("rooms",o.room),h=o.side<2,len=h?r.w:r.h;const t=Math.min(Math.max(o.pos,0),len);
+return{r,h,len,x:h?r.x+t:r.x+(o.side===2?-T/2:r.w+T/2),y:h?r.y+(o.side===0?-T/2:r.h+T/2):r.y+t,dir:(o.side===0||o.side===2)?1:-1}}
+function nearest(x,y){let best=null;for(const r of S.rooms){const c=[[0,x-r.x,r.w,x,r.y],[1,x-r.x,r.w,x,r.y+r.h],[2,y-r.y,r.h,r.x,y],[3,y-r.y,r.h,r.x+r.w,y]];
+for(const[side,t,len]of c){const pos=Math.min(Math.max(t,0),len),px=side<2?r.x+pos:r.x+(side===2?0:r.w),py=side<2?r.y+(side===0?0:r.h):r.y+pos,d=Math.hypot(x-px,y-py);
+if(!best||d<best.d-1e-6||(Math.abs(d-best.d)<1e-6&&sel&&sel.room===r.id))best={d,room:r.id,side,pos:rnd(pos)}}}return best}
+const clampOpen=o=>{const l=wall(o).len;o.w=Math.min(o.w,l);o.pos=Math.min(Math.max(o.pos,o.w/2),l-o.w/2)};
+
+/* desenho */
+const px=()=>view.w/(svg.clientWidth||1);
+function fit(){const a=(svg.clientHeight||1)/(svg.clientWidth||1),W=S.land.w+2,H=S.land.h+2,w=Math.max(W,H/a);view={w,x:S.land.w/2-w/2,y:S.land.h/2-w*a/2};draw()}
+function txt(x,y,t,s,extra=""){return`<text x="${x}" y="${y}" font-size="${s}" text-anchor="middle" dominant-baseline="middle" font-family="sans-serif" fill="#26313d" pointer-events="none" ${extra}>${esc(t)}</text>`}
+/* detalhes desenhados dentro do móvel, centrados em 0,0 */
+function detail(i){const w=i.w,h=i.h,box=(x,y,a,b,fill)=>`<rect x="${x}" y="${y}" width="${a}" height="${b}" rx=".03" fill="${fill}" stroke="#56616d" stroke-width=".025"/>`;let o="";
+const m=/^Mesa (\d)/.exec(i.name)||(i.name==="Mesa de jantar"?[0,w<1.5?4:w<2?6:8]:null);
+if(m){const side=m[1]/2,cw=Math.min(w/side*.7,w*.3),ch=h*.24;for(let n=0;n<side;n++){const x=-w/2+w*(n+.5)/side-cw/2;o+=box(x,-h/2,cw,ch,"#d9c3a0")+box(x,h/2-ch,cw,ch,"#d9c3a0")}o+=box(-w*.47,-h*.3,w*.94,h*.6,"#efe0c4")}
+else if(/^Rack/.test(i.name))o+=box(-w/2,-h/2,w,h,"#e8d5b5")+box(-w*.35,-h*.3,w*.7,h*.18,"#1f2933");
+else if(i.name==="Churrasqueira"){o+=box(-w/2,-h/2,w,h,"#c8775a")+box(-w*.38,-h*.3,w*.76,h*.6,"#3a3f45");for(let n=1;n<6;n++)o+=`<path d="M${-w*.38+w*.76*n/6} ${-h*.3}v${h*.6}" stroke="#cfd4da" stroke-width=".015"/>`}
+return o&&`<g pointer-events="none">${o}</g>`}
+function body(forExport){const k=px(),L=S.land,isSel=(t,id)=>!forExport&&sel&&sel.t===t&&sel.id===id;let o="";
+o+=`<rect x="0" y="0" width="${L.w}" height="${L.h}" fill="${allGreen()?"#bfe3a8":"#f8faf4"}" stroke="#4d8a3f" stroke-width=".06" stroke-dasharray=".3 .15"/>`;
+if(!forExport){let g="";for(let i=1;i<L.w;i++)g+=`M${i} 0V${L.h}`;for(let i=1;i<L.h;i++)g+=`M0 ${i}H${L.w}`;o+=`<path d="${g}" stroke="${allGreen()?"#aed796":"#dfe5d8"}" stroke-width=".015" fill="none"/>`}
+o+=gardenSVG();
+if(allGreen()){const c=freeCells().sort((a,b)=>Math.min(b.w,6)*Math.min(b.h,6)-Math.min(a.w,6)*Math.min(a.h,6))[0];if(c&&c.w>1.5&&c.h>.6)o+=txt(c.x+c.w/2,c.y+c.h/2+(garden().on?.5:0),`Jardim · ${freeArea().toFixed(1).replace(".",",")} m²`,Math.min(.3,c.w/9))}
+o+=txt(L.w/2,-.35,"Terreno "+f(L.w),.32)+txt(-.35,L.h/2,f(L.h),.32,`transform="rotate(-90 -.35 ${L.h/2})"`);
+for(const r of [...S.rooms].sort((a,b)=>b.w*b.h-a.w*a.h))o+=`<rect data-t="rooms" data-id="${r.id}" x="${r.x-T}" y="${r.y-T}" width="${r.w+2*T}" height="${r.h+2*T}" fill="#2b333c"/><rect data-t="rooms" data-id="${r.id}" x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" fill="${COL[r.name.split(" ")[0]]||"#fff"}" stroke="${isSel("rooms",r.id)?"#1667c1":"none"}" stroke-width=".07"/>`;
+for(const r of S.rooms){const kids=kidsOf(r),s=Math.min(.28,r.w/(kids.length?11:7));let lx=r.x+r.w/2,ly=r.y+r.h/2;
+if(kids.length){const spot=[[.5,.78],[.5,.22],[.27,.5],[.73,.5]].map(([a,b])=>[r.x+r.w*a,r.y+r.h*b]).find(([x,y])=>!kids.some(q=>x>q.x-r.w*.25&&x<q.x+q.w+r.w*.25&&y>q.y-.4&&y<q.y+q.h+.4));if(spot)[lx,ly]=spot}o+=txt(lx,ly-s*.7,r.name,s,'font-weight="bold"')+txt(lx,ly+s*.7,`${f(r.w).slice(0,-2)} × ${f(r.h)} · ${area(r).toFixed(1).replace(".",",")} m²`,s*.75)}
+for(const i of S.items){const c=isSel("items",i.id),s=Math.min(.18,Math.max(i.w,i.h)/6);
+o+=`<g transform="translate(${i.x} ${i.y}) rotate(${i.rot})"><rect data-t="items" data-id="${i.id}" x="${-i.w/2}" y="${-i.h/2}" width="${i.w}" height="${i.h}" rx=".05" fill="#fff" fill-opacity="${i.up?.6:1}" stroke="${c?"#1667c1":"#56616d"}" stroke-width="${c?.06:.025}" ${i.up?'stroke-dasharray=".1 .06"':""}/><path d="M${-i.w/2} ${-i.h/2+.08}h${i.w}" stroke="#56616d" stroke-width=".02" pointer-events="none"/>${detail(i)}${doorSVG(i)}</g>`+(/^(Rack|Mesa \d|Mesa de jantar|Churr)/.test(i.name)?"":txt(i.x,i.y,i.name,s))}
+for(const d of S.opens){const w=wall(d),a=d.w/2,c=isSel("opens",d.id)?"#1667c1":"#2b333c";
+o+=`<g transform="translate(${w.x} ${w.y})${w.h?"":" rotate(90)"}"><rect x="${-a}" y="${-T/2-.004}" width="${d.w}" height="${T+.008}" fill="#fff" stroke="${c}" stroke-width=".025"/>`;
+if(d.kind==="janela")o+=`<path d="M${-a} 0H${a}" stroke="#1a8fd1" stroke-width=".05"/>`;
+else if(d.kind==="porta de correr"){const m=d.flip?-1:1,q=a+.05;o+=`<path d="M${m>0?-a:a-q} -.035h${q}M${m>0?a-q:-a} .035h${q}" stroke="${c}" stroke-width=".05" fill="none"/><path d="M${-a*.4} .2h${a*.8}M${(a*.4-.1)*m} .13L${a*.4*m} .2L${(a*.4-.1)*m} .27" stroke="${c}" stroke-width=".025" fill="none"/>`}
+else if(d.kind==="porta"){const v=(w.h?w.dir:-w.dir)*(d.out?-1:1),m=d.flip?-1:1;o+=`<path d="M${-a*m} 0v${d.w*v}A${d.w} ${d.w} 0 0 ${m*v>0?0:1} ${a*m} 0" fill="none" stroke="${c}" stroke-width=".035"/>`}
+o+=`<rect data-t="opens" data-id="${d.id}" x="${-a}" y="${-Math.max(.12,11*k)}" width="${d.w}" height="${2*Math.max(.12,11*k)}" fill="transparent"/></g>`}
+for(const p of S.points){const w=wall(p),d=PTS[p.kind],x=w.x+(w.h?0:.2*w.dir),y=w.y+(w.h?.2*w.dir:0);
+o+=`<circle cx="${x}" cy="${y}" r=".13" fill="${d[1]}" stroke="${isSel("points",p.id)?"#000":"#fff"}" stroke-width="${isSel("points",p.id)?.06:.025}"/>`+txt(x,y,d[2],d[2].length>2?.09:.12,'style="fill:#fff" font-weight="bold"')+`<circle data-t="points" data-id="${p.id}" cx="${x}" cy="${y}" r="${Math.max(.15,12*k)}" fill="transparent"/>`}
+if(!forExport&&sel&&sel.t==="rooms"&&!drag?.held){const r=byId("rooms",sel.id),h=13*k;
+const ix=Math.min(h,r.w*.2),iy=Math.min(h,r.h*.2);
+for(const[s,x,y,w,hh,ax,ay]of[[0,r.x,r.y-h,r.w,h+iy,r.x+r.w/2,r.y],[1,r.x,r.y+r.h-iy,r.w,h+iy,r.x+r.w/2,r.y+r.h],[2,r.x-h,r.y,h+ix,r.h,r.x,r.y+r.h/2],[3,r.x+r.w-ix,r.y,h+ix,r.h,r.x+r.w,r.y+r.h/2]]){o+=`<rect data-t="edge" data-id="${r.id}" data-side="${s}" x="${x}" y="${y}" width="${w}" height="${hh}" fill="transparent" style="cursor:${s<2?"ns":"ew"}-resize"/>`;
+o+=`<circle pointer-events="none" cx="${ax}" cy="${ay}" r="${7*k}" fill="#1667c1" stroke="#fff" stroke-width="${2*k}"/>`}}
+if(!forExport&&drag?.mode==="items"&&drag.moved){const i=byId("items",drag.id);if(i)o+=guideSVG(i)}
+return o}
+function draw(){const a=(svg.clientHeight||1)/(svg.clientWidth||1);svg.setAttribute("viewBox",`${view.x} ${view.y} ${view.w} ${view.w*a}`);svg.style.background="#fff";svg.innerHTML=body()}
+const at=e=>{const r=svg.getBoundingClientRect();return{x:view.x+(e.clientX-r.left)*px(),y:view.y+(e.clientY-r.top)*px()}};
+function zoom(z,c){const a=svg.clientHeight/svg.clientWidth;c=c||{x:view.x+view.w/2,y:view.y+view.w*a/2};const w=Math.min(1200,Math.max(3,view.w*z)),q=w/view.w;view={w,x:c.x-(c.x-view.x)*q,y:c.y-(c.y-view.y)*q};draw()}
+
+/* arrastar */
+const ptr=new Map();let drag=null,pinch=0,timer=0;
+function moveDrag(id,p,cx,cy){const o=byId("rooms",id);return{mode:"rooms",id,sx:p.x,sy:p.y,cx,cy,o:{...o},kids:kidsOf(o).map(q=>({...q})),inside:itemsIn(o).map(i=>({...i}))}}
+function hold(id,p,e){clearTimeout(timer);const d=drag;timer=setTimeout(()=>{if(drag!==d||d.moved)return;drag=moveDrag(id,p,d.cx,d.cy);drag.held=true;sel={t:"rooms",id};try{navigator.vibrate?.(30)}catch(x){}msg("Modo mover: o formato não muda. Arraste e solte no lugar.");draw()},400)}
+function snap(v,list){const tol=Math.max(.2,12*px());let b=rnd(v),d=tol;for(const c of list){const e=Math.abs(v-c);if(e<d){d=e;b=c}}return b}
+svg.addEventListener("pointerdown",e=>{if(panel.contains(document.activeElement))document.activeElement.blur();svg.setPointerCapture(e.pointerId);ptr.set(e.pointerId,e);
+if(ptr.size===2){clearTimeout(timer);const[a,b]=[...ptr.values()];pinch=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);drag=null;return}
+const t=e.target.dataset,p=at(e);
+if(!t.t){drag={mode:"pan",cx:e.clientX,cy:e.clientY,vx:view.x,vy:view.y,moved:false};return}
+const id=+t.id;
+if(t.t==="edge"){const r=byId("rooms",id),s=+t.side,h=s<2,line=h?r.y+(s?r.h:0):r.x+(s===3?r.w:0),links=[{id,s}];
+if(joint){const far=s===0||s===2,mate=h?(far?1:0):(far?3:2);
+for(const q of others(id)){if(nested(q,r))continue;const over=h?q.x<r.x+r.w+T-.01&&q.x+q.w+T>r.x+.01:q.y<r.y+r.h+T-.01&&q.y+q.h+T>r.y+.01;
+const v=h?q.y+(mate===1?q.h:0):q.x+(mate===3?q.w:0);if(over&&Math.abs(v-(line+(far?-T:T)))<.01)links.push({id:q.id,s:mate,off:far?-T:T})}}
+drag={mode:"edge",h,links,orig:links.map(l=>({...byId("rooms",l.id)})),cx:e.clientX,cy:e.clientY};hold(id,p,e);return}
+sel={t:t.t,id};const o=byId(t.t,id);if(o.room)sel.room=o.room;
+drag={mode:t.t,id,sx:p.x,sy:p.y,cx:e.clientX,cy:e.clientY,o:{...o}};
+if(t.t==="rooms"){drag=moveDrag(id,p,e.clientX,e.clientY);hold(id,p,e)}
+tab="sel";draw();ui()});
+svg.addEventListener("pointermove",e=>{if(!ptr.has(e.pointerId))return;ptr.set(e.pointerId,e);
+if(ptr.size===2){const[a,b]=[...ptr.values()],d=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);if(pinch&&d)zoom(pinch/d,at({clientX:(a.clientX+b.clientX)/2,clientY:(a.clientY+b.clientY)/2}));pinch=d;return}
+if(!drag)return;const p=at(e),m=drag.mode;
+if(m==="pan"){const dx=e.clientX-drag.cx,dy=e.clientY-drag.cy;if(Math.hypot(dx,dy)>4)drag.moved=true;view.x=drag.vx-dx*px();view.y=drag.vy-dy*px();draw();return}
+if(m!=="pan"){if(!drag.moved&&Math.hypot(e.clientX-drag.cx,e.clientY-drag.cy)<6)return;drag.moved=true;clearTimeout(timer)}
+if(m==="edge"){const k=drag.h?"y":"x",d=drag.h?"h":"w",c=drag.h?"x":"y",cd=drag.h?"w":"h",max=drag.h?S.land.h:S.land.w,ids=drag.links.map(l=>l.id);
+let lo=-1e9,hi=1e9;const targets=[T,max-T];
+drag.links.forEach((l,i)=>{const q=drag.orig[i],far=l.s===0||l.s===2,off=l.off||0,end=q[k]+q[d];
+if(far){lo=Math.max(lo,T-off);hi=Math.min(hi,end-.5-off)}else{lo=Math.max(lo,q[k]+.5-off);hi=Math.min(hi,max-T-off)}
+for(const n of S.rooms){if(ids.includes(n.id))continue;targets.push(n[k]-off,n[k]+n[d]-off,far?n[k]+n[d]+T-off:n[k]-T-off);
+if(within(n,q)){if(far)hi=Math.min(hi,n[k]-off);else lo=Math.max(lo,n[k]+n[d]-off);continue}
+if(within(q,n)){if(far)lo=Math.max(lo,n[k]-off);else hi=Math.min(hi,n[k]+n[d]-off);continue}
+if(!(q[c]<n[c]+n[cd]+T-.001&&q[c]+q[cd]+T>n[c]+.001))continue;
+if(far&&n[k]<q[k])lo=Math.max(lo,n[k]+n[d]+T-off);if(!far&&n[k]>q[k])hi=Math.min(hi,n[k]-T-off)}});
+const v=Math.max(lo,Math.min(hi,snap(drag.h?p.y:p.x,targets)));
+drag.links.forEach((l,i)=>{const q=drag.orig[i],r=byId("rooms",l.id),e=v+(l.off||0);if(l.s===0||l.s===2){r[k]=r3(e);r[d]=r3(q[k]+q[d]-e)}else r[d]=r3(e-q[k])});
+msg(drag.links.map(l=>{const r=byId("rooms",l.id);return`${r.name}: ${f(r.w)} × ${f(r.h)}`}).join(" | "))}
+else{const o=byId(m,drag.id),dx=p.x-drag.sx,dy=p.y-drag.sy;
+if(m==="rooms"){const list=others(o.id),x=drag.o.x+dx,y=drag.o.y+dy;
+const tol=Math.max(.2,12*px()),near=(v,l)=>{let b=null,m=tol;for(const n of l){const e=Math.abs(v-n);if(e<m){m=e;b=n}}return b};
+const pick=(v,size,start,end)=>{const a=near(v,start),b=near(v+size,end),opts=[a,b===null?null:b-size].filter(n=>n!==null).sort((m,n)=>Math.abs(m-v)-Math.abs(n-v));return r3(opts.length?opts[0]:rnd(v))};
+const c={...o,x:pick(x,o.w,[T,...list.flatMap(r=>[r.x,r.x+r.w+T])],[S.land.w-T,...list.flatMap(r=>[r.x+r.w,r.x-T])]),
+y:pick(y,o.h,[T,...list.flatMap(r=>[r.y,r.y+r.h+T])],[S.land.h-T,...list.flatMap(r=>[r.y+r.h,r.y-T])])};
+o.x=r3(Math.max(T,Math.min(c.x,S.land.w-T-o.w)));o.y=r3(Math.max(T,Math.min(c.y,S.land.h-T-o.h)));
+for(const s of drag.kids){const q=byId("rooms",s.id);q.x=r3(s.x+o.x-drag.o.x);q.y=r3(s.y+o.y-drag.o.y)}
+for(const s of drag.inside){const i=byId("items",s.id);i.x=s.x+o.x-drag.o.x;i.y=s.y+o.y-drag.o.y;clampItem(i)}msg(`Posição interna: ${f(o.x)} da esquerda, ${f(o.y)} do topo`)}
+else if(m==="items"){o.x=rnd(drag.o.x+dx);o.y=rnd(drag.o.y+dy);clampItem(o);snapWall(o);snapCenter(o);
+const g=guideOf(o);if(g){const h=extent(o,g.k)/2;msg(`Até as paredes: ${f(Math.max(0,o[g.k]-h-g.r[g.k]))} e ${f(Math.max(0,g.r[g.k]+g.r[g.d]-o[g.k]-h))}${Math.abs(o[g.k]-g.mid)<.001?" · centralizado":""}`)}}
+else{const n=nearest(p.x,p.y);Object.assign(o,{room:n.room,side:n.side,pos:n.pos});sel.room=n.room;if(m==="opens")clampOpen(o)}}
+draw()});
+function up(e){clearTimeout(timer);const where=at(e);ptr.delete(e.pointerId);if(!drag)return;const d=drag;drag=null;
+if(d.mode==="pan"){if(!d.moved){sel=null;draw();ui()}return}
+if(d.mode==="rooms"&&d.moved){const o=byId("rooms",d.id),kids=d.kids.map(q=>q.id),all=S.rooms;S.rooms=all.filter(r=>!kids.includes(r.id));const c=drop(o,where)||d.o;S.rooms=all;const resized=Math.abs(c.w-d.o.w)>.01||Math.abs(c.h-d.o.h)>.01;o.w=c.w;o.h=c.h;
+if(resized)msg(`Cômodo ajustado ao vão: ${f(c.w)} × ${f(c.h)}`);
+const dx=c.x-d.o.x,dy=c.y-d.o.y;o.x=c.x;o.y=c.y;for(const s of d.kids){const q=byId("rooms",s.id);q.x=r3(s.x+dx);q.y=r3(s.y+dy)}
+for(const s of d.inside){const i=byId("items",s.id);i.x=r3(s.x+dx);i.y=r3(s.y+dy);clampItem(i)}}
+S.opens.forEach(clampOpen);commit();const it=d.mode==="items"&&byId("items",d.id);if(it&&doorBlocked(it))msg(WARN)}
+svg.addEventListener("pointerup",up);svg.addEventListener("pointercancel",up);
+svg.addEventListener("contextmenu",e=>e.preventDefault());svg.style.webkitTouchCallout="none";
+svg.addEventListener("wheel",e=>{e.preventDefault();zoom(e.deltaY>0?1.12:.89,at(e))},{passive:false});
+
+/* painel */
+const inp=(label,id,v,type="text")=>`<label>${label}<input id="${id}" value="${esc(v)}" ${type==="num"?'inputmode="decimal"':""}></label>`;
+const room=()=>sel&&sel.t==="rooms"?byId("rooms",sel.id):S.rooms.find(r=>r.id===sel?.room);
+function ui(){const T=[["obra","Cômodos"],["add","Inserir"],["sel","Editar"],["res","Resumo"]];
+$("nav").innerHTML=T.map(([k,n])=>`<button data-tab="${k}" class="${tab===k?"on":""}">${n}</button>`).join("");let h="";
+if(tab==="obra"){h=`<h3>Terreno (metros)</h3><div class="row">${inp("Largura","lw",S.land.w,"num")}${inp("Comprimento","lh",S.land.h,"num")}</div>
+<h3>Novo cômodo</h3><div class="grid" style="grid-template-columns:repeat(3,1fr);margin-bottom:6px">${PRE.map((p,i)=>`<button data-r="${i}" class="${i===pre?"on":""}">${p[0]}</button>`).join("")}</div><div class="row">${inp("Nome","rn",PRE[pre][0])}</div>
+<div class="row">${inp("Largura","rw",PRE[pre][1],"num")}${inp("Comprimento","rh",PRE[pre][2],"num")}<button class="pri" data-a="room">Criar</button></div>
+<div class="row"><button data-a="joint" class="${joint?"on":""}">Parede dividida move junto: ${joint?"sim":"não"}</button></div>`;
+const g=garden();h+=`<h3>Jardim</h3><div class="row"><button data-a="green" class="${allGreen()?"on":""}">Sobra do terreno como jardim: ${allGreen()?"sim":"não"}</button></div><h3>Recuo da frente</h3><div class="row"><button data-a="garden" class="${g.on?"on":""}">${g.on?"Medidas do recuo ligadas":"Mostrar recuo da frente"}</button></div>`;
+if(g.on)h+=`<div class="row"><label>Lado da rua<select id="gs">${Object.entries(SIDES).map(([k,n])=>`<option value="${k}" ${k===g.side?"selected":""}>${n}</option>`).join("")}</select></label>${inp("Recuo sem construção (m)","gd",g.depth,"num")}</div><p class="h">O jardim vai da rua até a primeira parede e muda junto com os cômodos. Para definir o recuo de um cômodo, toque nele e abra Editar.</p>`}
+if(tab==="add"&&pick){const c=catalog(pick);h=`<div class="row"><button data-a="back">← Voltar</button></div><h3>${pick}: escolha a largura</h3>${DOORS.includes(pick)?`<div class="grid" style="margin-bottom:6px">${["abrir","correr"].map(t=>`<button data-k="${t}" class="${doorType===t?"on":""}">Porta de ${t}</button>`).join("")}</div>`:""}<p class="h">Profundidade ${f(depthFor(pick,doorType))}. ${NOTE[pick]||""}</p><div class="grid">${sizesOf(pick,doorType).map((z,n)=>`<button data-z="${n}">${z.label}</button>`).join("")}</div>${modelButtons(pick,"m")}<h3>Personalizada</h3><div class="row">${inp("Largura (m)","cw",c[1],"num")}${inp("Profundidade (m)","cd",depthFor(pick,doorType),"num")}<button class="pri" data-a="custom">Inserir</button></div>`}
+else if(tab==="add"){h=`<p class="h">Portas, janelas, tomadas e torneiras entram na parede do cômodo selecionado${room()?`: <b>${esc(room().name)}</b>`:""}. Depois arraste.</p>
+<h3>Aberturas</h3><div class="grid"><button data-o="porta">Porta</button><button data-o="porta de correr">Porta de correr</button><button data-o="janela">Janela</button><button data-o="vão">Vão aberto</button></div>
+<h3>Elétrica e água</h3><div class="grid">${Object.entries(PTS).map(([k,v])=>`<button data-p="${k}"><b style="color:${v[1]}">●</b> ${v[0]}</button>`).join("")}</div>`+
+Object.entries(CAT).map(([c,l])=>`<h3>${c}</h3><div class="grid">${l.map(i=>`<button data-i="${i[0]}">${i[0]}</button>`).join("")}</div>`).join("")}
+if(tab==="sel"){const o=sel&&byId(sel.t,sel.id);
+if(!o)h=`<p class="h">Toque em um cômodo, porta, móvel ou tomada na planta.</p>`;
+else if(sel.t==="points")h=`<h3>${PTS[o.kind][0]}</h3><p class="h">Arraste para qualquer parede.</p>`;
+else{h=`<h3>${esc(o.name||o.kind)}</h3>`;
+if(sel.t!=="opens")h+=`<div class="row">${inp("Nome","on",o.name)}</div>`;
+if(sel.t==="items"&&doorOf(o))h+=`<div class="grid" style="margin-bottom:6px">${["abrir","correr"].map(t=>`<button data-t="${t}" class="${doorOf(o)===t?"on":""}">Porta de ${t}</button>`).join("")}</div>${doorBlocked(o)?`<p style="color:#d9480f;margin-bottom:6px">⚠ ${WARN}</p>`:""}`;
+if(sel.t==="items"&&SIZES[o.name])h+=`<p class="h">Larguras prontas. ${NOTE[o.name]||""}</p><div class="grid" style="margin-bottom:6px">${sizesOf(o.name,doorOf(o)).map((z,n)=>`<button data-s="${n}" class="${Math.abs(z.w-o.w)<.005?"on":""}">${z.label}</button>`).join("")}</div>`;
+if(sel.t==="items")h+=modelButtons(o.name,"e");
+h+=`<div class="row">${inp("Largura (m)","ow",+o.w.toFixed(2),"num")}${sel.t!=="opens"?inp(sel.t==="items"?"Profundidade (m)":"Comprimento (m)","oh",+o.h.toFixed(2),"num"):""}</div>`;
+if(sel.t==="rooms")h+=`<div class="row">${inp("Da esquerda (m)","ox",+o.x.toFixed(2),"num")}${inp("Do topo (m)","oy",+o.y.toFixed(2),"num")}</div>`;
+if(sel.t==="rooms")h+=`<div class="row"><button class="pri" data-a="suite">+ Banheiro dentro deste cômodo</button><button data-a="fill">Preencher o espaço que sobra</button></div><p class="h">Segure o cômodo um instante para só mover, sem mudar o formato.</p>`;
+if(sel.t==="rooms"&&garden().on)h+=`<div class="row">${inp("Recuo até a rua (m)","rec",+frontOf(o,garden().side).toFixed(2),"num")}</div>`;
+if(sel.t==="items")h+=`<div class="row"><button data-a="rot">Girar 90°</button></div>`;
+if(o.kind==="porta de correr")h+=`<div class="row"><button data-a="flip">Trocar lado que corre</button></div>`;
+if(o.kind==="porta")h+=`<div class="row"><button data-a="flip">Trocar lado da dobradiça</button><button data-a="out">Abrir p/ dentro ou fora</button></div>`}
+if(o)h+=`<p id="err" style="color:#d9480f;margin-bottom:6px"></p><div class="row"><button data-a="dup">Duplicar</button><button data-a="del">Excluir</button></div>`}
+if(tab==="res"){const tot=S.rooms.reduce((s,r)=>s+area(r),0),cnt={};
+S.points.forEach(p=>cnt[PTS[p.kind][0]]=(cnt[PTS[p.kind][0]]||0)+1);S.opens.forEach(p=>cnt[p.kind]=(cnt[p.kind]||0)+1);S.items.forEach(p=>cnt[p.name]=(cnt[p.name]||0)+1);
+const tr=(a,b)=>`<tr><td>${esc(a)}</td><td>${b}</td></tr>`,m2=v=>v.toFixed(2).replace(".",",")+" m²";
+h=`<h3>Áreas</h3><table>${tr("Terreno",m2(S.land.w*S.land.h))}${S.rooms.map(r=>tr(r.name,m2(area(r)))).join("")}${tr("Área útil dos cômodos",m2(tot))}${garden().on?tr("Jardim no recuo da frente",m2(gardenArea())):""}${tr(allGreen()?"Jardim (toda a sobra)":"Livre no terreno",m2(freeArea()))}</table>
+<h3>Itens</h3><table>${Object.entries(cnt).map(([a,b])=>tr(a,b)).join("")||tr("Nada ainda","")}</table>
+<h3>Arquivo</h3><div class="grid">${dl?'<button data-a="png">Baixar imagem</button><button data-a="json">Salvar projeto</button>':""}<button data-a="open">Abrir projeto</button><button data-a="new">Nova planta</button></div>
+<input type="file" id="file" accept=".json" hidden><p class="h">A planta também é salva sozinha neste navegador.</p>`}
+panel.innerHTML=h}
+function newId(){return S.n++}
+function addRoom(){const w=num($("#rw").value,3),h=num($("#rh").value,3),base=$("#rn").value.trim()||"Cômodo";
+const c={w:Math.min(w,r3(S.land.w-2*T)),h:Math.min(h,r3(S.land.h-2*T))},p=freeSpot(c,S.rooms);
+if(!p){msg("Não há espaço livre no terreno para esse cômodo.");return}
+const id=newId();S.rooms.push({id,name:base,...p});sel={t:"rooms",id};commit();msg("Cômodo criado. Arraste para posicionar.")}
+function insertItem(n,w,d){const c=catalog(n),r=room(),id=newId(),av=svg.clientHeight/svg.clientWidth;
+S.items.push({id,name:n,...(DOORS.includes(n)?{door:doorType}:{}),w:w??c[1],h:d??depthFor(n,doorType),up:c[3]||0,rot:0,x:rnd(r?r.x+r.w/2:view.x+view.w/2),y:rnd(r?r.y+r.h/2:view.y+view.w*av/2)});{const it=S.items[S.items.length-1];clampItem(it);keepInRoom(it)}pick=null;sel={t:"items",id,room:r?.id};commit();msg(doorBlocked(S.items[S.items.length-1])?WARN:`${n} inserido. Arraste para posicionar.`)}
+function onWall(){const r=room()||S.rooms[S.rooms.length-1];if(!r)msg("Crie um cômodo primeiro.");return r}
+panel.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;const d=b.dataset,a=d.a,o=sel&&byId(sel.t,sel.id);
+if(d.r){pre=+d.r;ui()}
+else if(a==="room")addRoom();
+else if(a==="suite"){const w=Math.min(1.5,r3(o.w-1)),h=Math.min(2.2,r3(o.h-.5));if(w<.9||h<1.2){msg("Cômodo pequeno demais para um banheiro dentro.");return}
+const R=r3(o.x+o.w-w),B=r3(o.y+o.h-h),c=[[R,o.y],[o.x,o.y],[R,B],[o.x,B]].map(([x,y])=>({id:0,x,y,w,h})).find(c=>!others(o.id).some(q=>lap(c,q)&&!within(o,q)));
+if(!c){msg("Não há canto livre neste cômodo.");return}
+const id=newId();S.rooms.push({...c,id,name:"Banheiro"});const door={id:newId(),kind:"porta",room:id,side:c.x>o.x+.01?2:3,pos:h/2,w:.7};S.opens.push(door);clampOpen(door);sel={t:"rooms",id};commit();msg("Banheiro criado. Arraste e ajuste as medidas.")}
+else if(a==="fill"){const b=o.w+"x"+o.h;fillGap(o);if(o.w+"x"+o.h===b)msg("Não há sobra próxima para preencher.");S.opens.forEach(clampOpen);commit()}
+else if(a==="green"){S.green=!allGreen();commit()}
+else if(a==="garden"){S.garden={...garden(),on:!garden().on};commit();fit()}
+else if(a==="joint"){joint=!joint;ui()}
+else if(d.o){const r=onWall();if(!r)return;const id=newId(),n={id,kind:d.o,room:r.id,side:d.o==="janela"?0:1,w:d.o==="janela"?1.2:d.o==="porta de correr"?1.6:.8,pos:r.w/2};S.opens.push(n);clampOpen(n);sel={t:"opens",id,room:r.id};commit()}
+else if(d.p){const r=onWall();if(!r)return;const side=2+(S.points.length%2),n=S.points.filter(p=>p.room===r.id&&p.side===side).length,id=newId();S.points.push({id,kind:d.p,room:r.id,side,pos:(.3+n*.4)%r.h});sel={t:"points",id,room:r.id};commit()}
+else if(d.i){if(SIZES[d.i]||MODELS[d.i]){pick=d.i;doorType="abrir";ui();panel.scrollTop=0}else insertItem(d.i)}
+else if(d.m){const[,w,h,door]=MODELS[pick][+d.m];if(door)doorType=door;insertItem(pick,w,h)}
+else if(d.e){const[,w,h,door]=MODELS[o.name][+d.e];if(door)o.door=door;const e=resizeItem(o,"w",w)||resizeItem(o,"h",h);commit();if(e)msg(e)}
+else if(d.k){doorType=d.k;ui()}
+else if(d.t){o.door=d.t;const e=o.name==="Guarda-roupa"?resizeItem(o,"h",depthFor(o.name,d.t)):"";commit();if(e)msg(e)}
+else if(a==="back"){pick=null;ui()}
+else if(d.z){const z=sizesOf(pick,doorType)[+d.z];insertItem(pick,z.w,z.h)}
+else if(a==="custom"){const c=catalog(pick);insertItem(pick,num($("#cw").value,c[1],.1,20),num($("#cd").value,depthFor(pick,doorType),.1,20))}
+else if(d.s){const z=sizesOf(o.name,doorOf(o))[+d.s];let e=resizeItem(o,"w",z.w);if(!e&&(z.own||!doorOf(o)))e=resizeItem(o,"h",z.h);commit();if(e)msg(e)}
+else if(a==="rot"){o.rot=(o.rot+90)%360;clampItem(o);keepInRoom(o);snapWall(o);commit()}
+else if(a==="flip"){o.flip=!o.flip;commit()}
+else if(a==="out"){o.out=!o.out;commit()}
+else if(a==="del"){S[sel.t]=S[sel.t].filter(x=>x!==o);if(sel.t==="rooms"){S.opens=S.opens.filter(x=>x.room!==o.id);S.points=S.points.filter(x=>x.room!==o.id)}sel=null;commit()}
+else if(a==="dup"&&sel.t==="rooms"){const p=freeSpot(o,S.rooms);if(!p){msg("Sem espaço livre para duplicar.");return}const id=newId();S.rooms.push({...p,id});sel={t:"rooms",id};commit()}
+else if(a==="dup"){const c={...o,id:newId()};if(c.pos!==undefined)c.pos+=c.w||.4;else{c.x+=.3;c.y+=.3}S[sel.t].push(c);if(sel.t==="opens")clampOpen(c);if(sel.t==="items")clampItem(c);sel={...sel,id:c.id};commit()}
+else if(a==="new"){if(b.textContent!=="Confirmar apagar"){b.textContent="Confirmar apagar";return}S=blank();sel=null;commit();fit()}
+else if(a==="open")$("#file").click();
+else if(a==="json")save("planta.json",JSON.stringify(S));
+else if(a==="png")png()});
+panel.addEventListener("change",e=>{const id=e.target.id,v=e.target.value,o=sel&&byId(sel.t,sel.id);
+if(id==="file"){const fl=e.target.files[0];if(fl)fl.text().then(t=>{const d=JSON.parse(t);if(!valid(d))throw 0;const old=S;S=d;sel=null;try{settle();weld();body()}catch(x){S=old;throw x}commit();fit()}).catch(()=>msg("Arquivo de projeto inválido."));return}
+const sync=()=>{const c=sel&&byId(sel.t,sel.id),set=(i,n)=>{const el=$("#"+i);if(el&&n!==undefined)el.value=+n.toFixed(2)};set("lw",S.land.w);set("lh",S.land.h);if(c){set("ow",c.w);set("oh",c.h);set("ox",c.x);set("oy",c.y)}};
+if(id==="gs"){S.garden={...garden(),side:v};commit();fit()}
+else if(id==="gd"){S.garden={...garden(),depth:num(v,garden().depth,0,200)};commit(true)}
+else if(id==="rec"){if(o){msg("");if(!setRecuo(o,num(v,frontOf(o,garden().side),0,200)))msg("Não dá para usar esse recuo: há outro cômodo no caminho ou passa do terreno.");S.opens.forEach(clampOpen);commit(true);sync();e.target.value=frontOf(o,garden().side)}}
+else if(id==="lw"||id==="lh"){const k=id[1],old=JSON.stringify(S);msg("");S.land[k]=num(v,S.land[k],2,200);if(!settle()){S=JSON.parse(old);msg("Os cômodos não cabem nesse terreno.")}commit(true);sync();fit()}
+else if(o&&id[0]==="o"){msg("");if(id==="on")o.name=v.trim()||o.name;else{const k=id[1],val=k==="x"||k==="y"?num(v,o[k],-100,300):num(v,o[k],sel.t==="rooms"?.5:.1,200);
+if(sel.t==="items"&&(k==="w"||k==="h")){const e=resizeItem(o,k,val);if(e)msg(e)}
+else if(sel.t!=="rooms")o[k]=val;
+else if(k==="w"||k==="h"){if(!resizeRoom(o,k,val))msg("Não cabe no terreno com essa medida. Reduza o valor ou aumente o terreno.")}
+else{const c={...o,[k]:val};if(inside(c)&&!others(o.id).some(q=>hit(c,q)))shiftRoom(o,c);else msg("Essa posição passa do terreno ou invade outro cômodo.")}}
+S.opens.forEach(clampOpen);commit(true);sync()}});
+$("nav").onclick=e=>{const t=e.target.dataset.tab;if(t){pick=null;tab=t;ui()}};
+async function save(filename,data){
+ try{
+  const type = filename.endsWith(".json") ? "application/json" : filename.endsWith(".svg") ? "image/svg+xml" : "application/octet-stream";
+  const blob = data instanceof Blob ? data : new Blob([data],{type});
+  const url = URL.createObjectURL(blob), a = document.createElement("a");
+  a.href=url; a.download=filename; a.style.display="none"; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),1500); msg("Download iniciado: "+filename);
+ }catch(e){msg("Falha ao gerar o arquivo. Verifique as permissões do navegador.")}
+}
+function png(){const W=S.land.w+1.4,H=S.land.h+1.4,k=Math.min(120,3000/Math.max(W,H));
+const src=`<svg xmlns="http://www.w3.org/2000/svg" width="${W*k}" height="${H*k}" viewBox="-.7 -.7 ${W} ${H}">${body(true)}</svg>`,img=new Image();
+img.onload=()=>{const c=document.createElement("canvas");c.width=W*k;c.height=H*k;const g=c.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,c.width,c.height);g.drawImage(img,0,0);c.toBlob(b=>save("planta.png",b))};
+img.src="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(src)}
+$("#undo").onclick=()=>go(-1);$("#redo").onclick=()=>go(1);$("#zi").onclick=()=>zoom(.8);$("#zo").onclick=()=>zoom(1.25);$("#fit").onclick=fit;
+addEventListener("keydown",e=>{if(e.target.tagName==="INPUT")return;if((e.key==="Delete"||e.key==="Backspace")&&sel){tab="sel";ui();panel.querySelector('[data-a="del"]')?.click()}else if(e.ctrlKey&&e.key==="z"){e.preventDefault();go(-1)}else if(e.ctrlKey&&e.key==="y"){e.preventDefault();go(1)}});
+function start(d){if(valid(d?.S))S=d.S;settle();weld();store();hist=[JSON.stringify(S)];view={w:12,x:0,y:0};fit();ui();new ResizeObserver(()=>draw()).observe(svg)}
+hot?.snapshot(()=>({S}));
+hot?.ready?hot.ready(start):start(hot?.data??{});
+
+// Registro do aplicativo para instalação e uso offline.
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+ window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(err => console.warn('Falha ao ativar modo offline:', err)));
+}
+</script>
+</body>
+</html>
